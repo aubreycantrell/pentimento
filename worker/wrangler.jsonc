@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pentimento-worker",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+  "r2_buckets": [
+    {
+      // Code uses env.PENTIMENTO. Keep this bucket PRIVATE (no public dev URL):
+      // images are unpublished creative work and are served only through the Worker.
+      "binding": "PENTIMENTO",
+      "bucket_name": "pentimento-sessions"
+    }
+  ],
+  "vars": {
+    // Comma-separated origins allowed by CORS (localhost is always allowed).
+    "ALLOWED_ORIGINS": "https://aubreycantrell.github.io",
+    "VISION_MODEL": "gpt-4o",
+    "TEXT_MODEL": "gpt-4o",
+    "EMBED_MODEL": "text-embedding-3-small"
+  },
+  // Secrets (not in this file):
+  //   wrangler secret put OPENAI_API_KEY
+  //   wrangler secret put ACCESS_CODE     (optional but recommended)
+  "observability": { "enabled": true }
+}
