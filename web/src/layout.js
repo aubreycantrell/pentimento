@@ -1,6 +1,6 @@
 import { itemNodeId, fragNodeId } from "./state.js";
 
-const ITEM_W = 190;
+const ITEM_W = 210;
 const FRAG_W = 250;
 const ROOT_W = 180;
 
@@ -44,7 +44,7 @@ export function buildNodes(state, prevNodes, busy) {
       id,
       type: "item",
       position: place(id, { x: Math.cos(angle) * R, y: Math.sin(angle) * R }, ITEM_W),
-      data: { item: it, busy: !!busy[id] },
+      data: { item: it, busy: !!busy[id], connecting: state.connectSel.includes(it.id) },
       ...keep(id),
     });
   });
@@ -78,7 +78,7 @@ export function buildNodes(state, prevNodes, busy) {
     const m = childCount.get(key);
 
     let center;
-    if (f.kind === "thread" && !f.parentId) {
+    if (!f.parentId) {
       // Outside the ring, in the gap between the items it ties together.
       const pts = f.sources.map((s) => centers.get(itemNodeId(s))).filter(Boolean);
       const c = pts.length
@@ -97,7 +97,7 @@ export function buildNodes(state, prevNodes, busy) {
       id,
       type: "fragment",
       position: place(id, center, FRAG_W),
-      data: { fragment: f, busy: !!busy[id], sourceLabels: f.sources.map((s) => state.items[s]?.label).filter(Boolean) },
+      data: { fragment: f, busy: !!busy[id], sources: f.sources.map((s) => state.items[s]).filter(Boolean) },
       ...keep(id),
     });
   }
@@ -112,7 +112,7 @@ export function buildEdges(state) {
   }
   for (const f of Object.values(state.fragments)) {
     const target = fragNodeId(f.id);
-    if (f.kind === "thread" && !f.parentId) {
+    if (!f.parentId) {
       for (const s of f.sources) {
         edges.push({ id: `e-${s}-${f.id}`, source: itemNodeId(s), target, type: "straight", className: "edge-thread" });
       }

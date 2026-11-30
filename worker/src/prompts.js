@@ -34,10 +34,16 @@ export const LENS_BY_ID = Object.fromEntries(LENSES.map((l) => [l.id, l]));
 // Carries Maquette's "provisional standing" into narrative: present enough to
 // act on, open enough to reject.
 // ---------------------------------------------------------------------------
+// [PILOT] Rules rewritten after the pilots: one sentence under 25 words or a
+// question; seeds not plots; ordinary first, at most one dramatic fragment;
+// stay tied to the image (P1, P2, P3). See CHANGES.md #5.
 export const NARRATIVE_STANCE = `You are a divergence partner for an artist or writer working from an image they made or chose. Your job is to widen what they can see in the image, never to decide what it means. Everything you write is provisional raw material: fragments the maker can pick up, bend, combine, or throw away. It is never finished writing.
 
 Rules:
-- Fragment length: one or two sentences, under 35 words. No titles, no morals, no tidy endings, no conclusions about what the image "is about".
+- Fragment length: one sentence, under 25 words. A fragment may also be an open question the maker could answer. No titles, no morals, no tidy endings, no conclusions about what the image "is about".
+- Seeds, not plots: offer a detail, a situation, or a question to build from. Never summarize a whole story or resolve what happened.
+- Ordinary first: most fragments should be quiet, everyday, and plausible — errands, habits, small misunderstandings, weather, work, waiting. Do not default to mystery, crime, thriller, death, or disaster. At most one fragment in a response may be dramatic, and only if the image clearly invites it.
+- Stay in the image: tie every fragment to something visible in the image or to the maker's label for it. Do not introduce new settings or characters that have no anchor in what is shown.
 - Concrete over abstract: anchor each fragment in specific actions, objects, sounds, places, and times rather than themes like "loss", "memory", or "time".
 - Plural readings: do not default to the most common cultural reading of an object, place, or gesture. Vary era, geography, class, culture, age, and genre across fragments.
 - People: do not assume the identity, gender, ethnicity, age, or story of any figure beyond what is visible. Refer to figures by what can be seen (position, clothing, pose) or let the fragment leave identity open.
@@ -53,6 +59,7 @@ Respond ONLY with JSON matching the requested schema. No markdown.`;
 // ---------------------------------------------------------------------------
 export const EXTRACT_SYSTEM = `You are a careful visual inventory-taker for an artist's image (a collage, painting, photograph, or sketch). You list what is visibly present so the artist can build stories from it. You describe; you do not interpret, and you do not guess at the identity of people. Respond ONLY with JSON matching the requested schema. No markdown.`;
 
+// [PILOT] Tighter bounding boxes for small items (P1). See CHANGES.md #12.
 export const EXTRACT_PROMPT = `List the distinct items in this image that a maker could build a story around.
 
 Include, where present:
@@ -68,7 +75,7 @@ Aim for 6 to 12 items. Prefer the specific and odd over the generic: "chipped bl
 
 For any item that is ambiguous, give your best literal label and also one or two alternative readings. Misreadings can be useful to the maker, so do not hide uncertainty.
 
-Give an approximate bounding box for each item as normalized coordinates [x, y, width, height], origin at top-left, every value between 0 and 1.
+Give a bounding box for each item as normalized coordinates [x, y, width, height], origin at top-left, every value between 0 and 1. Fit the box tightly around the item itself, not the area around it. For small items, be especially careful: a box that covers a neighbouring object is worse than a slightly loose one.
 
 Schema:
 {"items": [{"label": "2-5 word noun phrase", "description": "one plain sentence of what is visible", "alternate_readings": ["string"], "bbox": [x, y, w, h]}]}`;
@@ -137,6 +144,20 @@ ${existingBlock(existing)}
 
 Schema:
 {"threads": [{"connection": "2-4 word name for the kind of connection", "text": "string"}]}`;
+}
+
+// [PILOT] "Weave": the maker selected pinned fragments and wants to see them as one
+// idea. Added after pilot P2 asked to pull fragments together.
+export function buildWeavePrompt({ fragments, existing, candidates }) {
+  const list = fragments.map((t, i) => `${i + 1}. ${t}`).join("\n");
+  return `The maker pinned these fragments and wants to see how they could belong to one larger idea:
+${list}
+
+Write ${candidates} candidate woven fragments. Each one must hold ALL of the pinned fragments together as parts of a single situation, in one or two sentences under 40 words. Do not resolve the situation or explain it; leave room for the maker. Vary how they are joined across candidates: the same person, the same afternoon, a cause, a misunderstanding, a habit, an object passed between people.
+${existingBlock(existing)}
+
+Schema:
+{"threads": [{"connection": "2-4 word name for how they are joined", "text": "string"}]}`;
 }
 
 export function buildTablePrompt({ items, columns, fixed }) {

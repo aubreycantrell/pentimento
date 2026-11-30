@@ -8,6 +8,7 @@
 //   POST   /extract                multipart {image} -> {sessionId, items}
 //   POST   /expand                 JSON -> {fragments}
 //   POST   /thread                 JSON -> {threads}
+//   POST   /weave                  JSON -> {threads}   (combine pinned fragments) [PILOT] P2
 //   POST   /table/fill             JSON -> {cells}
 //   GET    /session/:id            saved graph state
 //   PUT    /session/:id            save graph state
@@ -22,6 +23,7 @@ import {
   EXTRACT_PROMPT,
   buildExpandPrompt,
   buildThreadPrompt,
+  buildWeavePrompt,
   buildTablePrompt,
 } from "./prompts.js";
 
@@ -52,6 +54,8 @@ export default {
       if (url.pathname === "/extract" && method === "POST") return reply(await handleExtract(request, env));
       if (url.pathname === "/expand" && method === "POST") return reply(await handleExpand(request, env));
       if (url.pathname === "/thread" && method === "POST") return reply(await handleThread(request, env));
+      // [PILOT] P2
+      if (url.pathname === "/weave" && method === "POST") return reply(await handleWeave(request, env));
       if (url.pathname === "/table/fill" && method === "POST") return reply(await handleTable(request, env));
 
       const m = url.pathname.match(/^\/session\/([a-f0-9-]{36})(\/image)?$/);
@@ -151,7 +155,9 @@ async function handleExpand(request, env) {
   if (!lensIds.length) throw httpError(400, "No valid lenses");
 
   const perLens = clampInt(body.perLens, 1, 3, 1);
-  const candidatesPerLens = perLens + 2;
+  // [PILOT] P1 saw siblings that "said the same thing in different words":
+  // generate one more candidate per lens (4 instead of 3) for the filter.
+  const candidatesPerLens = perLens + 3;
   const existing = cleanTexts(body.existing);
   const ancestors = cleanTexts(body.ancestors).slice(-6);
 
@@ -209,6 +215,36 @@ async function handleThread(request, env) {
       {
         role: "user",
         content: await withImage(env, sid, buildThreadPrompt({ nodes, existing, candidates: count * 3 })),
+      },
+    ],
+  });
+
+  const candidates = (Array.isArray(out.threads) ? out.threads : [])
+    .map((t) => ({ text: clean(t?.text), connection: clean(t?.connection) }))
+    .filter((t) => t.text);
+
+  const chosen = await pickDiverse(env, candidates, existing, { total: count });
+  return { threads: chosen.map((c) => ({ text: c.text, connection: c.connection, novelty: c.novelty })) };
+}
+
+// [PILOT] P2: weave pinned fragments into one larger idea.
+async function handleWeave(request, env) {
+  const body = await readJson(request);
+  const sid = requireSid(body.sessionId);
+  const fragments = cleanTexts(body.fragments).slice(0, 6);
+  if (fragments.length < 2) throw httpError(400, "Select at least two fragments");
+  const count = clampInt(body.count, 1, 4, 2);
+  const existing = cleanTexts(body.existing);
+
+  const out = await chatJSON(env, {
+    model: env.TEXT_MODEL || "gpt-4o",
+    temperature: 1.0,
+    maxTokens: 1400,
+    messages: [
+      { role: "system", content: NARRATIVE_STANCE },
+      {
+        role: "user",
+        content: await withImage(env, sid, buildWeavePrompt({ fragments, existing, candidates: count * 3 })),
       },
     ],
   });

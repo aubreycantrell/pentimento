@@ -43,6 +43,7 @@ export const api = {
   },
   expand: (payload) => request("/expand", { method: "POST", json: payload }),
   thread: (payload) => request("/thread", { method: "POST", json: payload }),
+  weave: (payload) => request("/weave", { method: "POST", json: payload }), // [PILOT] P2
   fillTable: (payload) => request("/table/fill", { method: "POST", json: payload }),
   saveSession: (id, state) => request(`/session/${id}`, { method: "PUT", json: state }),
   loadSession: (id) => request(`/session/${id}`),

@@ -18,7 +18,7 @@ export default function ImagePreview({ state }) {
           return (
             <div
               key={it.id}
-              className={`bbox ${on ? "on" : ""} ${hover.size && !on ? "dim" : ""}`}
+              className={`bbox c${it.color ?? 0} ${on ? "on" : ""} ${hover.size && !on ? "dim" : ""}`}
               style={{ left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` }}
               onMouseEnter={() => actions.hover([it.id])}
               onMouseLeave={() => actions.hover(null)}
@@ -28,7 +28,7 @@ export default function ImagePreview({ state }) {
           );
         })}
       </div>
-      <p className="hint">Boxes are approximate. Hover anything to see where it came from.</p>
+      <p className="hint">Boxes are approximate, especially for small items. Hover anything to see where it came from.</p>
     </div>
   );
 }

@@ -10,7 +10,7 @@ export default function GraphView({ state, busy, onSelectionChange, onPositions 
   // Rebuild from domain state, preserving drags, selection and measurements.
   useEffect(() => {
     setNodes((prev) => buildNodes(state, prev, busy));
-  }, [state.items, state.fragments, state.imageUrl, state.positions, busy, setNodes]);
+  }, [state.items, state.fragments, state.imageUrl, state.positions, state.connectSel, busy, setNodes]);
 
   useEffect(() => {
     setEdges(buildEdges(state));

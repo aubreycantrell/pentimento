@@ -47,6 +47,11 @@ globalThis.fetch = async (url, init) => {
       { label: "chipped blue teacup", description: "A teacup on a sill.", alternate_readings: ["sugar bowl"], bbox: [0.1, 0.5, 0.2, 0.2] },
       { label: "cracked window", description: "Glass with a crack.", alternate_readings: [], bbox: [400, 100, 300, 300] },
     ] };
+  } else if (userText.includes("pinned these fragments")) {
+    content = { threads: [
+      { connection: "same afternoon", text: "She kept the ticket in the cup until the window rattled." },
+      { connection: "a habit", text: "Every Sunday the window was opened and the cup refilled." },
+    ] };
   } else if (userText.includes("thread fragments")) {
     content = { threads: [
       { connection: "shared secret", text: "The teacup caught the glass when the window broke." },
@@ -113,6 +118,15 @@ assert.equal(out.threads.length, 2);
 assert.ok(out.threads.every((t) => t.connection));
 
 r = await jsonCall("/thread", { sessionId, nodes: [{ label: "teacup" }] });
+assert.equal(r.status, 400);
+
+// weave
+r = await jsonCall("/weave", { sessionId, fragments: ["A ticket in the cup.", "The window rattles."], count: 1 });
+out = await r.json();
+assert.equal(r.status, 200, JSON.stringify(out));
+assert.equal(out.threads.length, 1);
+assert.ok(JSON.stringify(calls.at(-2).body).includes("pinned these fragments") || JSON.stringify(calls.at(-1).body).includes("pinned these fragments"));
+r = await jsonCall("/weave", { sessionId, fragments: ["only one"] });
 assert.equal(r.status, 400);
 
 // table

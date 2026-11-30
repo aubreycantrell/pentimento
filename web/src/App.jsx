@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { ReactFlowProvider } from "@xyflow/react";
 import { api, downscaleImage } from "./api.js";
 import {
+  LENSES,
+  LENS_HELP,
   reducer,
   initialState,
   uid,
@@ -40,6 +42,27 @@ export default function App() {
   const [tab, setTab] = useState("table");
   const [saveStatus, setSaveStatus] = useState("");
   const [newItem, setNewItem] = useState("");
+  const [notice, setNotice] = useState(null); // [PILOT] {text, undo?} — undo for prune, confirmation for pin
+  // [PILOT] first-run guide for people new to creative tools (P3)
+  const [showGuide, setShowGuide] = useState(() => {
+    try {
+      return localStorage.getItem("pentimento.guideSeen") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const closeGuide = () => {
+    setShowGuide(false);
+    try {
+      localStorage.setItem("pentimento.guideSeen", "1");
+    } catch {}
+  };
+  const flash = (n) => setNotice({ ...n, key: Date.now() });
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), notice.undo ? 8000 : 2500);
+    return () => clearTimeout(t);
+  }, [notice]);
 
   const setBusyKey = (key, on) =>
     setBusy((b) => {
@@ -196,12 +219,51 @@ export default function App() {
               edited: false,
             })),
           });
+          dispatch({ type: "CLEAR_CONNECT" });
         } catch (e) {
           fail(e);
         } finally {
           setBusyKey("thread", false);
         }
       },
+
+      // [PILOT] P2: combine pinned fragments into one larger idea.
+      weave: async (fragIds) => {
+        const s = stateRef.current;
+        const frags = fragIds.map((id) => s.fragments[id]).filter(Boolean);
+        if (frags.length < 2) return;
+        setBusyKey("weave", true);
+        try {
+          const { threads } = await api.weave({
+            sessionId: s.sessionId,
+            fragments: frags.map((f) => f.text),
+            count: 2,
+            existing: existingTexts(s, null),
+          });
+          const sources = [...new Set(frags.flatMap((f) => f.sources))];
+          const made = threads.map((t) => ({
+            id: uid("w"),
+            kind: "weave",
+            connection: t.connection,
+            text: t.text,
+            novelty: t.novelty,
+            parentId: null,
+            sources,
+            pinned: false,
+            edited: false,
+          }));
+          dispatch({ type: "ADD_FRAGMENTS", fragments: made });
+          // Pin them so they land in the scratchpad, where the maker asked for them.
+          for (const f of made) dispatch({ type: "TOGGLE_PIN", id: f.id });
+          flash({ text: `${made.length} woven ideas added to your pins and the graph` });
+        } catch (e) {
+          fail(e);
+        } finally {
+          setBusyKey("weave", false);
+        }
+      },
+
+      toggleConnect: (id) => dispatch({ type: "TOGGLE_CONNECT", id }),
 
       relabel: (id, label) => dispatch({ type: "UPDATE_ITEM", id, patch: { label } }),
       swapReading: (id, reading) => {
@@ -215,8 +277,35 @@ export default function App() {
       },
       removeItem: (id) => dispatch({ type: "REMOVE_ITEM", id }),
       rewrite: (id, text) => dispatch({ type: "UPDATE_FRAGMENT", id, patch: { text, edited: true } }),
-      togglePin: (id) => dispatch({ type: "TOGGLE_PIN", id }),
-      prune: (id) => dispatch({ type: "PRUNE", id }),
+      togglePin: (id) => {
+        const f = stateRef.current.fragments[id];
+        dispatch({ type: "TOGGLE_PIN", id });
+        if (f && !f.pinned) flash({ text: "Pinned · saved in your scratchpad" });
+      },
+      // [PILOT] prune is now reversible (P1, P2)
+      prune: (id) => {
+        dispatch({ type: "PRUNE", id });
+        flash({ text: "Branch pruned", undo: true });
+      },
+      undoPrune: () => {
+        dispatch({ type: "UNDO_PRUNE" });
+        setNotice(null);
+      },
+
+      // [PILOT] P2: open a table cell as a branch in the graph and grow from it.
+      growCell: async (itemId, col) => {
+        const s = stateRef.current;
+        const value = s.cells[itemId]?.[col]?.value;
+        if (!value || !s.items[itemId]) return;
+        const id = uid("c");
+        dispatch({
+          type: "ADD_FRAGMENTS",
+          fragments: [{ id, kind: "cell", connection: col, text: `${col}: ${value}`, parentId: itemNodeId(itemId), sources: [itemId], pinned: false, edited: false }],
+        });
+        // Let the reducer commit before expanding from the new node.
+        await new Promise((r) => setTimeout(r, 0));
+        actionsRef.current.expand(fragNodeId(id), LENSES);
+      },
 
       setCell: (itemId, col, value) => dispatch({ type: "SET_CELL", itemId, col, value, byUser: !!value }),
       addColumn: (name) => {
@@ -228,6 +317,8 @@ export default function App() {
     }),
     [fillTable]
   );
+  const actionsRef = useRef(actions);
+  actionsRef.current = actions;
 
   const addManualItem = (e) => {
     e.preventDefault();
@@ -262,6 +353,10 @@ export default function App() {
   }
 
   const fragCount = Object.keys(state.fragments).length;
+  // [PILOT] Connecting is driven only by the visible "+ connect" toggles;
+  // graph selection (shift-click) no longer feeds it, so the toolbar state
+  // always matches what the maker sees on the items.
+  const toConnect = state.connectSel.filter((id) => state.items[id]);
 
   return (
     <ActionsContext.Provider value={actions}>
@@ -276,12 +371,19 @@ export default function App() {
           </form>
           <button
             className="btn accent"
-            disabled={selected.length < 2 || busy.thread}
-            onClick={() => actions.connect(selected)}
-            title="Shift-click two or more items in the graph"
+            disabled={toConnect.length < 2 || busy.thread}
+            onClick={() => actions.connect(toConnect)}
+            title="Press + connect on two or more items, then here"
           >
-            {busy.thread ? "threading…" : `connect ${selected.length >= 2 ? selected.length + " " : ""}items`}
+            {busy.thread ? "threading…" : toConnect.length >= 2 ? `connect ${toConnect.length} items` : "connect items"}
           </button>
+          {toConnect.length === 1 && <span className="status">choose one more item</span>}
+          {state.trash.length > 0 && (
+            <button className="btn ghost" onClick={actions.undoPrune} title="Bring back the last pruned branch">
+              ↶ restore pruned ({state.trash.length})
+            </button>
+          )}
+          <button className="btn ghost" onClick={() => setShowGuide(true)}>how it works</button>
           <div className="spacer" />
           <span className="status">
             {Object.keys(state.items).length} items · {fragCount} fragments · {saveStatus}
@@ -289,6 +391,43 @@ export default function App() {
           <button className="btn ghost" onClick={newImage}>new image</button>
           <button className="btn ghost danger" onClick={deleteSession}>delete session</button>
         </header>
+
+        {notice && (
+          <div className="notice" role="status">
+            {notice.text}
+            {notice.undo && (
+              <button className="chip solid" onClick={actions.undoPrune}>
+                undo
+              </button>
+            )}
+          </div>
+        )}
+
+        {showGuide && (
+          <div className="guide-scrim" onClick={closeGuide}>
+            <div className="guide" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="How Pentimento works">
+              <h2>How Pentimento works</h2>
+              <p className="guide-lede">
+                There's no right answer here. The goal is to see more stories in your image than you would alone. Take
+                what's useful, rewrite it, or throw it away.
+              </p>
+              <ol>
+                <li><b>Check the items.</b> Each box is something found in your image. If one is wrong, press ✎ rename, pick a "could also be" reading, or keep the mistake if you like it.</li>
+                <li><b>Open an item through a lens.</b>
+                  <ul className="guide-lenses">
+                    {LENSES.map((l) => (
+                      <li key={l}><span className="lens-tag">{l}</span> {LENS_HELP[l]}</li>
+                    ))}
+                  </ul>
+                </li>
+                <li><b>Connect items.</b> Press + connect on two or more items, then Connect in the toolbar.</li>
+                <li><b>Keep what you like.</b> ☆ pin sends a fragment to your scratchpad. Prune hides a branch; you can restore it.</li>
+                <li><b>Compare in the table</b> and write in the scratchpad when you're ready.</li>
+              </ol>
+              <button className="btn accent" onClick={closeGuide}>start exploring</button>
+            </div>
+          </div>
+        )}
 
         {error && (
           <div className="toast" onClick={() => setError("")}>
@@ -302,7 +441,7 @@ export default function App() {
               <GraphView state={state} busy={busy} onSelectionChange={onSelectionChange} onPositions={onPositions} />
             </ReactFlowProvider>
             <p className="graph-hint">
-              Click a lens to expand an item · shift-click items to connect them · double-click any text to rewrite it
+              Click a lens to open an item · + connect two items to link them · double-click any text to rewrite it
             </p>
           </section>
 
@@ -314,7 +453,7 @@ export default function App() {
                 scratchpad {state.pins.length ? `(${state.pins.length})` : ""}
               </button>
             </div>
-            {tab === "table" ? <TablePanel state={state} busy={busy} /> : <Scratchpad state={state} dispatch={dispatch} />}
+            {tab === "table" ? <TablePanel state={state} busy={busy} /> : <Scratchpad state={state} dispatch={dispatch} busy={busy} />}
           </aside>
         </main>
       </div>
